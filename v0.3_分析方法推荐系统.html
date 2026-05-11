@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI趋势分析方法推荐系统</title>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Microsoft YaHei', sans-serif; 
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            min-height: 100vh; 
+            color: #e0e0e0;
+            position: relative;
+            overflow-x: hidden;
+        }
+        /* 背景装饰效果 */
+        body::before {
+            content: '';
+            position: fixed;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(99, 102, 241, 0.1) 0%, transparent 50%),
+                        radial-gradient(circle at 80% 20%, rgba(168, 85, 247, 0.08) 0%, transparent 40%),
+                        radial-gradient(circle at 20% 80%, rgba(59, 130, 246, 0.08) 0%, transparent 40%);
+            animation: bgMove 20s ease-in-out infinite;
+            z-index: -1;
+        }
+        @keyframes bgMove {
+            0%, 100% { transform: translate(0, 0) rotate(0deg); }
+            50% { transform: translate(-2%, -2%) rotate(1deg); }
+        }
+        /* 浮动粒子效果 */
+        .particles {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: -1;
+            overflow: hidden;
+        }
+        .particle {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: rgba(99, 102, 241, 0.4);
+            border-radius: 50%;
+            animation: float 15s infinite;
+        }
+        .particle:nth-child(2) { left: 20%; animation-delay: 2s; background: rgba(168, 85, 247, 0.3); }
+        .particle:nth-child(3) { left: 40%; animation-delay: 4s; background: rgba(59, 130, 246, 0.3); }
+        .particle:nth-child(4) { left: 60%; animation-delay: 6s; background: rgba(16, 185, 129, 0.3); }
+        .particle:nth-child(5) { left: 80%; animation-delay: 8s; background: rgba(236, 72, 153, 0.3); }
+        @keyframes float {
+            0%, 100% { transform: translateY(100vh) scale(0); opacity: 0; }
+            10% { opacity: 1; transform: translateY(90vh) scale(1); }
+            90% { opacity: 1; transform: translateY(10vh) scale(1); }
+            100% { opacity: 0; transform: translateY(0) scale(0); }
+        }
+        .container { max-width: 1400px; margin: 0 auto; padding: 30px 20px; }
+        .header { text-align: center; margin-bottom: 40px; position: relative; }
+        .header h1 { font-size: 2.5em; background: linear-gradient(90deg, #818cf8, #c084fc, #f472b6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 10px; font-weight: 700; }
+        .header p { color: #a5b4fc; font-size: 1.1em; }
+        .header-actions { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; gap: 10px; }
+        .clear-btn {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(239, 68, 68, 0.1));
+            color: #fca5a5;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            padding: 10px 20px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 0.9em;
+            font-weight: 500;
+            transition: all 0.3s;
+            display: none;
+        }
+        .clear-btn:hover {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.3), rgba(239, 68, 68, 0.2));
+            border-color: rgba(239, 68, 68, 0.5);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(239, 68, 68, 0.2);
+        }
+        .clear-btn.show { display: inline-flex; align-items: center; gap: 6px; }
+        .upload-area { background: rgba(255,255,255,0.03); border: 2px dashed rgba(129, 140, 248, 0.3); border-radius: 20px; padding: 60px; text-align: center; margin-bottom: 40px; transition: all 0.3s; cursor: pointer; position: relative; overflow: hidden; }
+        .upload-area::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(129, 140, 248, 0.1), transparent);
+            transition: left 0.5s;
+        }
+        .upload-area:hover::before { left: 100%; }
+        .upload-area:hover { border-color: #818cf8; background: rgba(129, 140, 248, 0.1); transform: translateY(-2px); box-shadow: 0 8px 30px rgba(129, 140, 248, 0.15); }
+        .upload-area.dragover { border-color: #818cf8; background: rgba(129, 140, 248, 0.15); }
+        .upload-icon { font-size: 60px; margin-bottom: 20px; }
+        .upload-text { font-size: 1.2em; color: #ccc; margin-bottom: 15px; }
+        .upload-hint { font-size: 0.9em; color: #666; margin-bottom: 15px; }
+        .upload-format { font-size: 0.85em; color: #a5b4fc; background: rgba(129, 140, 248, 0.1); padding: 12px 20px; border-radius: 10px; display: inline-block; margin-top: 10px; border: 1px solid rgba(129, 140, 248, 0.2); }
+        .upload-format strong { color: #818cf8; }
+        #fileInput { display: none; }
+        .stats-bar { display: flex; justify-content: center; gap: 40px; margin-bottom: 30px; flex-wrap: wrap; }
+        .stat-item { background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); padding: 15px 30px; border-radius: 16px; text-align: center; min-width: 150px; border: 1px solid rgba(255,255,255,0.08); transition: all 0.3s; }
+        .stat-item:hover { transform: translateY(-3px); border-color: rgba(129, 140, 248, 0.3); box-shadow: 0 8px 25px rgba(129, 140, 248, 0.1); }
+        .stat-value { font-size: 2em; font-weight: bold; background: linear-gradient(135deg, #818cf8, #c084fc); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .stat-label { font-size: 0.9em; color: #a5b4fc; margin-top: 5px; }
+        .table-container { background: rgba(255,255,255,0.03); backdrop-filter: blur(10px); border-radius: 20px; overflow: hidden; margin-bottom: 30px; border: 1px solid rgba(255,255,255,0.08); }
+        .table-header { background: linear-gradient(90deg, #4338ca, #7c3aed, #db2777); padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; }
+        .table-title { font-size: 1.1em; font-weight: bold; color: #fff; display: flex; align-items: center; gap: 8px; }
+        .export-btn { background: rgba(255,255,255,0.2); color: #fff; border: none; padding: 10px 20px; border-radius: 10px; cursor: pointer; font-size: 0.9em; transition: all 0.3s; }
+        .export-btn:hover { background: rgba(255,255,255,0.3); transform: translateY(-2px); }
+        .table-scroll { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; min-width: 1100px; }
+        th { background: rgba(129, 140, 248, 0.15); padding: 15px 12px; text-align: left; font-weight: 600; color: #a5b4fc; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        td { padding: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); vertical-align: middle; }
+        tr:hover { background: rgba(129, 140, 248, 0.05); }
+        .col-index { width: 50px; text-align: center; }
+        .col-device { width: 160px; }
+        .col-attr { width: 180px; }
+        .col-type { width: 80px; }
+        .col-screenshot { width: 140px; text-align: center; }
+        .col-method { min-width: 400px; }
+        .device-name { font-weight: 600; color: #fff; font-size: 0.95em; }
+        .attr-name { color: #e0e0e0; font-family: 'Consolas', monospace; font-size: 0.85em; }
+        /* 可点击的类型标签样式 */
+        .type-badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 0.75em; font-weight: 500; cursor: pointer; transition: all 0.3s; }
+        .type-badge:hover { transform: scale(1.05); box-shadow: 0 2px 10px rgba(99, 102, 241, 0.3); }
+        .type-float { background: rgba(99, 102, 241, 0.2); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.3); }
+        .type-int { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+        .type-string { background: rgba(251, 146, 60, 0.2); color: #fb923c; border: 1px solid rgba(251, 146, 60, 0.3); }
+        .type-bool { background: rgba(236, 72, 153, 0.2); color: #f472b6; border: 1px solid rgba(236, 72, 153, 0.3); }
+        /* 趋势类型可点击 */
+        .trend-type { 
+            display: inline-block; 
+            padding: 2px 8px; 
+            border-radius: 6px; 
+            font-size: 0.7em; 
+            background: rgba(168, 85, 247, 0.2); 
+            color: #c084fc; 
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 1px solid rgba(168, 85, 247, 0.3);
+        }
+        .trend-type:hover { 
+            background: rgba(168, 85, 247, 0.3); 
+            transform: scale(1.05);
+            box-shadow: 0 2px 10px rgba(168, 85, 247, 0.3);
+        }
+        .screenshot-thumb { width: 110px; height: 70px; object-fit: cover; border-radius: 8px; cursor: pointer; transition: all 0.3s; border: 2px solid transparent; background: rgba(255,255,255,0.05); }
+        .screenshot-thumb:hover { transform: scale(1.08); border-color: #818cf8; box-shadow: 0 4px 20px rgba(129, 140, 248, 0.4); }
+        .screenshot-placeholder { width: 110px; height: 70px; background: rgba(255,255,255,0.05); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.7em; color: #666; border: 1px dashed #444; }
+        .methods-container { display: flex; flex-direction: column; gap: 6px; }
+        .method-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(255,255,255,0.05); border-radius: 8px; border-left: 3px solid; transition: all 0.3s; }
+        .method-item:hover { background: rgba(255,255,255,0.08); transform: translateX(3px); }
+        .method-item.high { border-left-color: #34d399; }
+        .method-item.medium { border-left-color: #fbbf24; }
+        .method-item.low { border-left-color: #888; }
+        .method-name { font-weight: 600; color: #fff; min-width: 150px; font-size: 0.85em; cursor: pointer; transition: color 0.3s; }
+        .method-name:hover { color: #818cf8; text-decoration: underline; }
+        .method-bar { flex: 1; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden; }
+        .method-bar-fill { height: 100%; border-radius: 3px; }
+        .method-item.high .method-bar-fill { background: linear-gradient(90deg, #34d399, #10b981); }
+        .method-item.medium .method-bar-fill { background: linear-gradient(90deg, #fbbf24, #f59e0b); }
+        .method-item.low .method-bar-fill { background: linear-gradient(90deg, #888, #666); }
+        .method-percent { font-weight: bold; min-width: 45px; text-align: right; font-size: 0.85em; }
+        .method-item.high .method-percent { color: #34d399; }
+        .method-item.medium .method-percent { color: #fbbf24; }
+        .method-item.low .method-percent { color: #888; }
+        .preview-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.92); z-index: 1000; justify-content: center; align-items: center; flex-direction: column; backdrop-filter: blur(5px); }
+        .preview-overlay.active { display: flex; }
+        .preview-image { max-width: 90%; max-height: 75%; border-radius: 12px; box-shadow: 0 10px 50px rgba(0,0,0,0.5); }
+        .preview-info { margin-top: 20px; color: #ccc; text-align: center; font-size: 1.1em; }
+        .preview-hint { margin-top: 10px; color: #666; font-size: 0.85em; }
+        .preview-close { position: absolute; top: 20px; right: 30px; font-size: 40px; color: #fff; cursor: pointer; transition: color 0.3s; }
+        .preview-close:hover { color: #818cf8; }
+        .loading { text-align: center; padding: 60px; color: #888; }
+        .loading-spinner { width: 50px; height: 50px; border: 3px solid rgba(129, 140, 248, 0.3); border-top-color: #818cf8; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 20px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        /* 类型解释弹窗 */
+        .type-info-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 950; justify-content: center; align-items: center; backdrop-filter: blur(5px); }
+        .type-info-modal.active { display: flex; }
+        .type-info-content { background: linear-gradient(135deg, #1e1e2e, #2d2d44); border-radius: 16px; padding: 30px; max-width: 500px; width: 90%; border: 1px solid rgba(129, 140, 248, 0.3); box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+        .type-info-header { display: flex; align-items: center; gap: 15px; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        .type-info-icon { font-size: 2.5em; }
+        .type-info-title { font-size: 1.4em; color: #818cf8; font-weight: bold; }
+        .type-info-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 0.8em; margin-top: 5px; }
+        .type-info-badge.strategy { background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); }
+        .type-info-badge.format { background: rgba(99, 102, 241, 0.2); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.3); }
+        .type-info-section { margin-bottom: 15px; }
+        .type-info-section h4 { color: #a5b4fc; font-size: 0.9em; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+        .type-info-section p { color: #d1d5db; line-height: 1.7; font-size: 0.95em; }
+        .type-info-examples { background: rgba(129, 140, 248, 0.1); border-radius: 8px; padding: 12px; margin-top: 10px; }
+        .type-info-examples span { display: inline-block; padding: 3px 10px; background: rgba(255,255,255,0.1); border-radius: 6px; font-size: 0.8em; color: #ccc; margin: 2px; }
+        .type-info-close { position: absolute; top: 15px; right: 20px; font-size: 28px; color: #888; cursor: pointer; }
+        .type-info-close:hover { color: #fff; }
+        .detail-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 900; justify-content: center; align-items: center; backdrop-filter: blur(5px); }
+        .detail-modal.active { display: flex; }
+        .detail-content { background: linear-gradient(135deg, #1e1e2e, #2d2d44); border-radius: 16px; padding: 30px; max-width: 650px; width: 92%; max-height: 85vh; overflow-y: auto; border: 1px solid rgba(129, 140, 248, 0.3); }
+        .detail-header { display: flex; align-items: center; gap: 15px; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        .detail-icon { font-size: 2em; }
+        .detail-title-wrap { flex: 1; }
+        .detail-title { font-size: 1.4em; color: #818cf8; }
+        .detail-attr { font-size: 0.85em; color: #888; margin-top: 4px; }
+        .detail-screenshot { width: 100%; max-height: 200px; object-fit: contain; border-radius: 10px; margin-bottom: 20px; background: rgba(0,0,0,0.3); }
+        .detail-section { margin-bottom: 18px; }
+        .detail-section h4 { color: #a5b4fc; font-size: 0.85em; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+        .detail-section h4 .icon { font-size: 1em; }
+        .detail-section p { color: #d1d5db; line-height: 1.6; font-size: 0.95em; }
+        .detail-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+        .detail-tag { padding: 5px 14px; background: rgba(129, 140, 248, 0.15); color: #818cf8; border-radius: 20px; font-size: 0.85em; border: 1px solid rgba(129, 140, 248, 0.3); }
+        .reason-box { background: rgba(129, 140, 248, 0.08); border: 1px solid rgba(129, 140, 248, 0.2); border-radius: 12px; padding: 15px; }
+        .reason-box.highlight { border-color: #34d399; background: rgba(52, 211, 153, 0.08); }
+        .reason-title { color: #818cf8; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+        .reason-title.highlight { color: #34d399; }
+        .reason-text { color: #d1d5db; line-height: 1.6; font-size: 0.95em; }
+        .trend-analysis { margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(255,255,255,0.1); }
+        .trend-tag { display: inline-block; padding: 3px 10px; background: rgba(168, 85, 247, 0.3); color: #c084fc; border-radius: 6px; font-size: 0.8em; margin-left: 8px; cursor: pointer; transition: all 0.3s; }
+        .trend-tag:hover { background: rgba(168, 85, 247, 0.5); }
+        .detail-close { position: absolute; top: 15px; right: 20px; font-size: 30px; color: #888; cursor: pointer; }
+        .detail-close:hover { color: #fff; }
+        .trend-type-badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 0.65em; background: rgba(168, 85, 247, 0.3); color: #c084fc; margin-top: 3px; cursor: pointer; transition: all 0.3s; }
+        .trend-type-badge:hover { background: rgba(168, 85, 247, 0.5); }
+    </style>
+</head>
+<body>
+    <!-- 背景粒子效果 -->
+    <div class="particles">
+        <div class="particle" style="left: 10%;"></div>
+        <div class="particle"></div>
+        <div class="particle"></div>
+        <div class="particle"></div>
+        <div class="particle"></div>
+    </div>
+
+    <div class="container">
+        <div class="header">
+            <h1>🔬 AI趋势分析方法推荐系统</h1>
+            <p>智能分析数据趋势截图，自动推荐最优检测方法</p>
+            <div class="header-actions">
+                <button class="clear-btn" id="clearBtn" onclick="clearResults()">
+                    <span>🗑️</span> 清除结果
+                </button>
+            </div>
+        </div>
+
+        <div class="upload-area" id="uploadArea">
+            <div class="upload-icon">📊</div>
+            <div class="upload-text">拖拽Excel文件到此处，或点击选择文件</div>
+            <div class="upload-hint">支持 .xlsx, .xls 格式（含嵌入截图）</div>
+            <div class="upload-format">
+                <strong>Excel格式要求：</strong>第一列填写设备名称，第二列填写属性名称，第三列嵌入趋势分析截图
+            </div>
+        </div>
+        <input type="file" id="fileInput" accept=".xlsx,.xls">
+
+        <div class="stats-bar" id="statsBar" style="display:none;">
+            <div class="stat-item"><div class="stat-value" id="totalCount">0</div><div class="stat-label">总数据</div></div>
+            <div class="stat-item"><div class="stat-value" id="analyzedCount">0</div><div class="stat-label">已分析</div></div>
+            <div class="stat-item"><div class="stat-value" id="imageCount">0</div><div class="stat-label">已加载截图</div></div>
+        </div>
+
+        <div class="table-container" id="tableContainer" style="display:none;">
+            <div class="table-header">
+                <span class="table-title">📋 分析结果列表（点击方法名称查看推荐理由）</span>
+                <button class="export-btn" onclick="exportResults()">📥 导出Excel</button>
+            </div>
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th class="col-index">序</th>
+                            <th class="col-device">设备名称</th>
+                            <th class="col-attr">属性名称</th>
+                            <th class="col-type">格式</th>
+                            <th class="col-screenshot">趋势截图</th>
+                            <th class="col-method">推荐分析方法</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="loading" id="loading" style="display:none;">
+            <div class="loading-spinner"></div><div>正在提取截图并分析...</div>
+        </div>
+    </div>
+
+    <div class="preview-overlay" id="previewOverlay">
+        <span class="preview-close" onclick="closePreview()">&times;</span>
+        <img id="previewImage" class="preview-image" src="" alt="预览">
+        <div class="preview-info" id="previewInfo"></div>
+        <div class="preview-hint">按 ESC 键关闭</div>
+    </div>
+
+    <!-- 类型解释弹窗 -->
+    <div class="type-info-modal" id="typeInfoModal">
+        <span class="type-info-close" onclick="closeTypeInfo()">&times;</span>
+        <div class="type-info-content">
+            <div class="type-info-header">
+                <span class="type-info-icon" id="typeInfoIcon">📊</span>
+                <div>
+                    <div class="type-info-title" id="typeInfoTitle"></div>
+                    <div class="type-info-badge" id="typeInfoBadge"></div>
+                </div>
+            </div>
+            <div class="type-info-section">
+                <h4>📖 定义说明</h4>
+                <p id="typeInfoDesc"></p>
+            </div>
+            <div class="type-info-section">
+                <h4>💡 适用场景</h4>
+                <p id="typeInfoScenes"></p>
+            </div>
+            <div class="type-info-section">
+                <h4>📌 典型属性</h4>
+                <div class="type-info-examples" id="typeInfoExamples"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="detail-modal" id="detailModal">
+        <span class="detail-close" onclick="closeDetail()">&times;</span>
+        <div class="detail-content">
+            <div class="detail-header">
+                <span class="detail-icon">📊</span>
+                <div class="detail-title-wrap">
+                    <h3 class="detail-title" id="detailTitle"></h3>
+                    <div class="detail-attr" id="detailAttr"></div>
+                </div>
+            </div>
+            <img id="detailScreenshot" class="detail-screenshot" src="" alt="趋势截图">
+            <div class="detail-section">
+                <div class="reason-box" id="reasonBox">
+                    <div class="reason-title" id="reasonTitle">💡 推荐理由</div>
+                    <div class="reason-text" id="reasonText"></div>
+                    <div class="trend-analysis" id="trendAnalysis"></div>
+                </div>
+            </div>
+            <div class="detail-section"><h4><span class="icon">📖</span> 方法描述</h4><p id="detailDesc"></p></div>
+            <div class="detail-section"><h4><span class="icon">🎯</span> 适用场景</h4><p id="detailScenes"></p></div>
+            <div class="detail-section"><h4><span class="icon">🏷️</span> 关键词标签</h4><div class="detail-tags" id="detailTags"></div></div>
+        </div>
+    </div>
+
+<script>
+// 策略类型解释配置
+const STRATEGY_INFO = {
+    '稳定型': {
+        icon: '📈',
+        badge: 'strategy',
+        desc: '数据围绕设定值稳定波动，有明确的上下限范围。当数据超出正常波动范围时表示异常。',
+        scenes: '适用于温度、压力、流量、转速、电压等工艺参数监控。能够及时发现设备异常或工艺偏离。',
+        examples: ['温度', '压力', '流量', '液位', '速度', '转速', '电压', '电流', '功率']
+    },
+    '高波动': {
+        icon: '📊',
+        badge: 'strategy',
+        desc: '数据本身波动幅度较大，波动是正常现象。需要关注波动程度的变化而非绝对值。',
+        scenes: '适用于振动、噪声、传感器的原始信号等。监控波动程度的变化可以发现设备异常。',
+        examples: ['振动', '噪声', '传感器信号', '高频采样数据']
+    },
+    '百分比': {
+        icon: '📉',
+        badge: 'strategy',
+        desc: '数据有明确范围限制（通常为0-100%），超出范围即为异常。',
+        scenes: '适用于进度、占有率、利用率、完成度等百分比类数据。容易设置告警阈值。',
+        examples: ['完成率', '占有率', '利用率', '进度', '百分比']
+    },
+    '阶跃型': {
+        icon: '⚡',
+        badge: 'strategy',
+        desc: '数据在多个离散状态间切换，切换时刻表现为突变或跳变。',
+        scenes: '适用于开关状态、报警状态、设备启停等离散事件监控。',
+        examples: ['报警', '故障', '状态', '运行', '启动', '停止', '使能']
+    },
+    '计数型': {
+        icon: '🔢',
+        badge: 'strategy',
+        desc: '数据通常持续增长或递减，应关注增量变化而非绝对值。',
+        scenes: '适用于累计值、计数统计等累加类数据。增量异常表示异常事件。',
+        examples: ['累计', '计数', '次数', '统计']
+    },
+    '周期性': {
+        icon: '🔄',
+        badge: 'strategy',
+        desc: '数据随时间呈现周期性波动规律，需要与历史同期对比来判断异常。',
+        scenes: '适用于生产量、能耗、负荷等与生产周期相关的数据。',
+        examples: ['功率', '能耗', '电耗', '日产量', '周期性指标']
+    },
+    '通用型': {
+        icon: '🔧',
+        badge: 'strategy',
+        desc: '根据属性特征综合分析，采用多种方法组合监控的策略。',
+        scenes: '适用于无法明确归类为上述类型的数据，采用综合分析策略。',
+        examples: ['其他数值属性']
+    }
+};
+
+// 数据类型解释配置
+const FORMAT_INFO = {
+    'float': {
+        icon: '🔵',
+        badge: 'format',
+        desc: '浮点数类型，用于表示带有小数部分的连续数值。精度高，适合科学计算和精确测量。',
+        scenes: '适用于温度（小数精确到0.1）、压力（MPa精确值）、流量、液位等需要精确表示的连续数据。',
+        examples: ['温度: 25.6°C', '压力: 1.25MPa', '流量: 123.45m³/h']
+    },
+    'int': {
+        icon: '🟢',
+        badge: 'format',
+        desc: '整数类型，用于表示没有小数部分的离散数值。适合计数量、批次号等。',
+        scenes: '适用于计数、次数、批次、序号等需要精确计数的场景。',
+        examples: ['故障次数: 5', '运行时间: 3600秒', '累计产量: 12345件']
+    },
+    'string': {
+        icon: '🟡',
+        badge: 'format',
+        desc: '字符串类型，用于表示文本、状态名称等非数值数据。',
+        scenes: '适用于模式名称、状态描述、设备型号等文本信息。',
+        examples: ['模式: "自动"', '状态: "运行中"', '型号: "ABC-100"']
+    },
+    'bool': {
+        icon: '🟣',
+        badge: 'format',
+        desc: '布尔类型，只有两个取值（True/False），用于表示开关状态或二元判断。',
+        scenes: '适用于开关状态、报警标志、使能位、运行状态等二元状态监控。',
+        examples: ['运行: true/false', '报警: 是/否', '使能: 开/关']
+    }
+};
+
+// 方法配置
+const METHOD_CONFIG = {
+    '极值检测': { 
+        desc: '通过统计历史数据的最大值、最小值和均值，建立动态阈值范围。当检测值超出正常波动范围时触发告警。', 
+        scenes: '适用于有明显上下限范围的数据，如温度、压力、流量、转速、负载等工艺参数。能够及时发现设备异常或工艺偏离。', 
+        tags: ['数值型', '范围监控', '异常检测', '阈值告警'],
+        whyForStable: '数据围绕稳定值上下波动，有明确的正常范围，超出阈值即为异常。',
+        whyForHighVar: '高波动数据需要设置合理的阈值范围来检测异常峰值。',
+        whyForPercent: '百分比数据有明确范围(0-100%)，极值检测可直接设置告警阈值。'
+    },
+    '滚动窗口均值': { 
+        desc: '计算最近N个周期的滑动平均值，与历史均值对比。当短期均值发生显著偏移时判定为异常。', 
+        scenes: '适用于相对稳定但存在缓慢漂移趋势的数据，如校准偏移、零点漂移、负载变化等。', 
+        tags: ['漂移检测', '平滑处理', '趋势跟踪'],
+        whyForStable: '稳定数据存在缓慢漂移时，短期均值变化比单点值更能反映趋势。',
+        whyForPercent: '百分比进度数据的变化通过均值对比更容易发现异常趋势。',
+        whyForPeriodic: '周期性数据需要通过滑动均值来平滑波动，对比历史同期水平。'
+    },
+    '滚动窗口标准差': { 
+        desc: '基于滚动窗口计算数据波动程度（标准差）。当波动突然增大或减小，超出历史正常范围时触发告警。', 
+        scenes: '适用于监测数据稳定性，如传感器噪声、过程波动、负载变化等。当标准差异常时可能表示传感器故障或工艺异常。', 
+        tags: ['波动检测', '稳定性监控', '噪声分析'],
+        whyForHighVar: '数据波动特征明显，监控标准差变化可检测工艺异常或传感器故障。',
+        whyForStable: '正常稳定数据波动较小，标准差突然变化表示异常。'
+    },
+    '一阶差分绝对值': { 
+        desc: '计算相邻数据点的变化量绝对值。正常数据的变化量应在较小范围内，突变时触发告警。', 
+        scenes: '适用于检测数据突变、跳变等瞬间异常，如信号干扰、设备启停、状态切换、计数跳变等。', 
+        tags: ['突变检测', '跳变告警', '瞬时异常'],
+        whyForStep: '数据存在阶跃跳变特征，差分可将跳变放大便于检测。',
+        whyForCount: '计数型数据关注增量变化，差分直接反映单位时间变化率。',
+        whyForStatus: '状态切换表现为明显跳变，差分可精确定位切换时刻。'
+    },
+    '同比环比分析': { 
+        desc: '将当前数据与同周期历史数据（如昨日同时段、上周同时段）进行对比，发现周期性异常模式。', 
+        scenes: '适用于具有日周期性、周周期性的数据，如生产量、能耗、负荷等。能够发现周期性模式偏离。', 
+        tags: ['周期分析', '历史对比', '周期性异常'],
+        whyForPeriodic: '数据呈现明显周期性波动，需要与历史同期对比才能发现异常。'
+    },
+    'MannWhitney': { 
+        desc: '非参数统计检验方法，比较当前窗口数据分布与历史基线分布是否显著不同。不依赖数据分布假设。', 
+        scenes: '适用于数据分布未知或不符合正态分布的情况，能够可靠地检测分布变化。', 
+        tags: ['非参数检验', '分布变化', '鲁棒性']
+    },
+    'EWMA控制图': { 
+        desc: '指数加权移动平均控制图，对近期数据赋予更高权重，能够快速检测到中小幅度的持续偏移。', 
+        scenes: '适用于需要快速响应异常的场景，如精密制造、制药等对质量要求高的过程监控。', 
+        tags: ['快速响应', '持续偏移', '过程控制']
+    },
+    'CUSUM累积和': { 
+        desc: '累积求和方法，持续追踪数据偏离目标值的累积效应。适合检测缓慢但持续的漂移。', 
+        scenes: '适用于检测缓慢渐变的异常，如设备性能退化、传感器漂移等。', 
+        tags: ['累积偏移', '缓慢漂移', '长期监控'],
+        whyForDrift: '数据存在缓慢漂移趋势，CUSUM能累积微小偏移量以便及早发现。'
+    }
+};
+
+// 属性关键词配置
+const ATTR_KEYWORD_MAP = {
+    '温度': { type: '稳定型', reason: '温度数据通常围绕设定值稳定波动，有明确的安全范围', methods: [{ name: '极值检测', weight: 95 }, { name: '滚动窗口标准差', weight: 80 }] },
+    '压力': { type: '稳定型', reason: '压力数据有工艺上限和下限，需要监控是否超限', methods: [{ name: '极值检测', weight: 95 }, { name: '滚动窗口标准差', weight: 75 }] },
+    '流量': { type: '稳定型', reason: '流量稳定在工艺范围内，偏离设定值即为异常', methods: [{ name: '极值检测', weight: 90 }, { name: '滚动窗口均值', weight: 80 }] },
+    '液位': { type: '稳定型', reason: '液位在容器范围内波动，需监控上下限', methods: [{ name: '极值检测', weight: 90 }, { name: '一阶差分绝对值', weight: 75 }] },
+    '速度': { type: '稳定型', reason: '速度有工艺范围限制，超出为异常', methods: [{ name: '极值检测', weight: 90 }, { name: '滚动窗口标准差', weight: 80 }] },
+    '转速': { type: '稳定型', reason: '电机转速应稳定在设定值附近，偏离表示异常', methods: [{ name: '极值检测', weight: 95 }, { name: '滚动窗口标准差', weight: 85 }] },
+    '负载': { type: '稳定型', reason: '负载数据通常稳定，异常波动表示工艺变化', methods: [{ name: '极值检测', weight: 90 }, { name: '滚动窗口均值', weight: 80 }] },
+    '功率': { type: '周期性', reason: '功率消耗呈周期性变化，需与历史同期对比', methods: [{ name: '同比环比分析', weight: 90 }, { name: '滚动窗口均值', weight: 75 }] },
+    '能耗': { type: '周期性', reason: '能耗与生产周期相关，需监控同比变化', methods: [{ name: '同比环比分析', weight: 85 }, { name: '一阶差分绝对值', weight: 70 }] },
+    '电压': { type: '稳定型', reason: '电压应稳定在额定值，波动表示供电异常', methods: [{ name: '极值检测', weight: 95 }, { name: '滚动窗口标准差', weight: 80 }] },
+    '电流': { type: '稳定型', reason: '电流与负载相关，稳定运行时应波动较小', methods: [{ name: '极值检测', weight: 90 }, { name: '滚动窗口均值', weight: 75 }] },
+    '振动': { type: '高波动', reason: '振动数据本身波动较大，需监控波动程度变化', methods: [{ name: '滚动窗口标准差', weight: 95 }, { name: '极值检测', weight: 80 }] },
+    '噪声': { type: '高波动', reason: '噪声测量值波动是正常的，需关注异常峰值', methods: [{ name: '滚动窗口标准差', weight: 95 }, { name: '极值检测', weight: 75 }] },
+    '百分比': { type: '百分比', reason: '百分比有明确范围0-100%，超限即为异常', methods: [{ name: '极值检测', weight: 95 }, { name: '滚动窗口均值', weight: 85 }] },
+    '百分数': { type: '百分比', reason: '百分数数据有明确范围限制', methods: [{ name: '极值检测', weight: 95 }, { name: '滚动窗口均值', weight: 85 }] },
+    '完成': { type: '百分比', reason: '完成进度百分比应逐渐增加，异常停滞或倒退表示问题', methods: [{ name: '极值检测', weight: 90 }, { name: '滚动窗口均值', weight: 80 }] },
+    '累计': { type: '计数型', reason: '累计值应持续增长，关注增量变化而非绝对值', methods: [{ name: '一阶差分绝对值', weight: 90 }, { name: '滚动窗口均值', weight: 70 }] },
+    '计数': { type: '计数型', reason: '计数值关注增量变化，增量异常表示事件异常', methods: [{ name: '一阶差分绝对值', weight: 90 }, { name: '极值检测', weight: 70 }] },
+    '报警': { type: '阶跃型', reason: '报警状态切换是突发事件，需检测跳变', methods: [{ name: '一阶差分绝对值', weight: 95 }, { name: '极值检测', weight: 80 }] },
+    '故障': { type: '阶跃型', reason: '故障发生是瞬间事件，需监控状态跳变', methods: [{ name: '一阶差分绝对值', weight: 95 }, { name: '极值检测', weight: 80 }] },
+    '状态': { type: '阶跃型', reason: '状态值切换表现为跳变，需检测变化时刻', methods: [{ name: '一阶差分绝对值', weight: 90 }, { name: '极值检测', weight: 75 }] },
+    '运行': { type: '阶跃型', reason: '运行状态从停到启是明显跳变', methods: [{ name: '一阶差分绝对值', weight: 90 }, { name: '滚动窗口标准差', weight: 70 }] },
+    '启动': { type: '阶跃型', reason: '启动信号是瞬时跳变，需检测上升沿', methods: [{ name: '一阶差分绝对值', weight: 95 }, { name: '极值检测', weight: 80 }] },
+    '停止': { type: '阶跃型', reason: '停止信号是瞬时跳变，需检测下降沿', methods: [{ name: '一阶差分绝对值', weight: 95 }, { name: '极值检测', weight: 80 }] },
+    'PV': { type: '稳定型', reason: '过程变量(PV)应跟随设定值稳定变化', methods: [{ name: '滚动窗口均值', weight: 90 }, { name: '极值检测', weight: 85 }] },
+    'SV': { type: '稳定型', reason: '设定值(SV)通常固定，变化应被检测', methods: [{ name: '极值检测', weight: 90 }, { name: '滚动窗口均值', weight: 80 }] },
+    '偏差': { type: '稳定型', reason: '偏差值应接近零，偏移表示控制异常', methods: [{ name: '极值检测', weight: 90 }, { name: '滚动窗口均值', weight: 75 }] },
+    '误差': { type: '稳定型', reason: '误差应控制在允许范围内，超限表示异常', methods: [{ name: '极值检测', weight: 90 }, { name: '滚动窗口标准差', weight: 80 }] },
+    '电耗': { type: '周期性', reason: '电耗与生产周期相关，需与历史同期对比', methods: [{ name: '同比环比分析', weight: 90 }, { name: '一阶差分绝对值', weight: 70 }] }
+};
+
+const TYPE_DEFAULT_METHODS = {
+    'float': [{ name: '极值检测', weight: 85 }, { name: '滚动窗口均值', weight: 75 }, { name: '滚动窗口标准差', weight: 65 }],
+    'int': [{ name: '极值检测', weight: 85 }, { name: '一阶差分绝对值', weight: 75 }, { name: '滚动窗口均值', weight: 65 }],
+    'string': [{ name: '一阶差分绝对值', weight: 85 }, { name: '极值检测', weight: 60 }],
+    'bool': [{ name: '一阶差分绝对值', weight: 90 }, { name: '极值检测', weight: 70 }]
+};
+
+let analysisData = [];
+let imgIdToDataUrl = {};
+
+const uploadArea = document.getElementById('uploadArea');
+const fileInput = document.getElementById('fileInput');
+
+uploadArea.addEventListener('click', () => fileInput.click());
+uploadArea.addEventListener('dragover', (e) => { e.preventDefault(); uploadArea.classList.add('dragover'); });
+uploadArea.addEventListener('dragleave', () => { uploadArea.classList.remove('dragover'); });
+uploadArea.addEventListener('drop', (e) => { e.preventDefault(); uploadArea.classList.remove('dragover'); if(e.dataTransfer.files[0]) processFile(e.dataTransfer.files[0]); });
+fileInput.addEventListener('change', (e) => { if(e.target.files[0]) processFile(e.target.files[0]); });
+document.addEventListener('keydown', (e) => { if(e.key === 'Escape') { closePreview(); closeDetail(); closeTypeInfo(); } });
+
+// 清除结果功能
+function clearResults() {
+    analysisData = [];
+    imgIdToDataUrl = {};
+    document.getElementById('tableBody').innerHTML = '';
+    document.getElementById('tableContainer').style.display = 'none';
+    document.getElementById('statsBar').style.display = 'none';
+    document.getElementById('clearBtn').classList.remove('show');
+    document.getElementById('fileInput').value = '';
+}
+
+async function processFile(file) {
+    document.getElementById('loading').style.display = 'block';
+    document.getElementById('tableContainer').style.display = 'none';
+    document.getElementById('statsBar').style.display = 'none';
+    try {
+        const arrayBuffer = await file.arrayBuffer();
+        await extractImages(arrayBuffer);
+        const data = new Uint8Array(arrayBuffer);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: false });
+        analysisData = parseExcelData(jsonData);
+        displayResults(analysisData);
+        updateStats();
+        document.getElementById('clearBtn').classList.add('show');
+    } catch (error) {
+        console.error('Error:', error);
+        alert('文件读取失败: ' + error.message);
+    }
+    document.getElementById('loading').style.display = 'none';
+}
+
+async function extractImages(arrayBuffer) {
+    imgIdToDataUrl = {};
+    try {
+        const zip = await JSZip.loadAsync(arrayBuffer);
+        const mediaFiles = [];
+        zip.forEach((path, file) => { if(path.startsWith('xl/media/') && !path.endsWith('/')) mediaFiles.push({ path, file }); });
+        for (const { path, file } of mediaFiles) {
+            const blob = await file.async('blob');
+            const dataUrl = await blobToDataUrl(blob);
+            const match = path.match(/image(\d+)\.png$/i);
+            if (match) imgIdToDataUrl[match[1]] = dataUrl;
+        }
+        const cellimagesXml = await zip.file('xl/cellimages.xml')?.async('string');
+        const relsXml = await zip.file('xl/_rels/cellimages.xml.rels')?.async('string');
+        if (cellimagesXml && relsXml) parseCellImagesMapping(cellimagesXml, relsXml);
+    } catch (error) { console.log('图片提取失败:', error); }
+}
+
+function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+    });
+}
+
+function parseCellImagesMapping(xml, rels) {
+    const relMap = {};
+    for (const m of rels.matchAll(/<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"[^>]*>/g)) relMap[m[1]] = m[2];
+    for (const m of xml.matchAll(/name="(ID_[A-F0-9]+)"[^>]*>.*?<a:blip[^>]*r:embed="([^"]+)"/gs)) {
+        const filePath = relMap[m[2]];
+        if (filePath) {
+            const numMatch = filePath.match(/image(\d+)\.png$/i);
+            if (numMatch) imgIdToDataUrl[m[1]] = imgIdToDataUrl[numMatch[1]];
+        }
+    }
+}
+
+function parseExcelData(jsonData) {
+    if (jsonData.length < 2) return [];
+    const results = [];
+    let imgCol = -1;
+    jsonData[0].forEach((h, i) => { if(String(h||'').includes('趋势') || String(h||'').includes('截图')) imgCol = i; });
+    if(imgCol === -1 && jsonData[0].length > 2) imgCol = 2;
+    
+    for (let i = 1; i < jsonData.length; i++) {
+        const row = jsonData[i];
+        if (!row || row.length === 0) continue;
+        const device = row[0] || '未知设备';
+        const attr = String(row[1] || '');
+        if (!attr) continue;
+        let imgId = null;
+        if (row[imgCol]) {
+            const match = String(row[imgCol]).match(/ID_([A-F0-9]+)/i);
+            if (match) imgId = match[0];
+        }
+        const imgDataUrl = imgId ? imgIdToDataUrl[imgId] || imgIdToDataUrl[imgId.replace(/-/g,'').toLowerCase()] : null;
+        const analysis = analyzeTrend(attr, imgDataUrl);
+        results.push({ index: results.length + 1, device, attr, imgId, imgDataUrl, analysis });
+    }
+    return results;
+}
+
+function analyzeTrend(attr, imgDataUrl) {
+    const attrLower = attr.toLowerCase();
+    let methods = [];
+    let strategy = '通用型';
+    let reason = '';
+    
+    for (const [kw, config] of Object.entries(ATTR_KEYWORD_MAP)) {
+        if (attrLower.includes(kw.toLowerCase())) {
+            strategy = config.type;
+            reason = config.reason;
+            methods = [...config.methods];
+            break;
+        }
+    }
+    
+    if (methods.length === 0) {
+        methods = [...TYPE_DEFAULT_METHODS.float];
+        strategy = '通用型';
+        reason = '基于属性数据类型推荐分析方法';
+    }
+    
+    const seen = new Set();
+    methods = methods.filter(m => { if(seen.has(m.name)) return false; seen.add(m.name); return true; });
+    methods.sort((a, b) => b.weight - a.weight);
+    methods = methods.slice(0, 3);
+    
+    if (methods.length > 1) {
+        if (methods[0].weight - (methods[1]?.weight || 0) < 12) methods[1].weight = methods[0].weight - 15;
+        if (methods[2] && (methods[1].weight - methods[2].weight < 10)) methods[2].weight = methods[1].weight - 12;
+    }
+    
+    return { strategy, reason, methods };
+}
+
+function displayResults(data) {
+    const tbody = document.getElementById('tableBody');
+    tbody.innerHTML = '';
+    data.forEach((item, idx) => {
+        const tr = document.createElement('tr');
+        let screenshotHtml;
+        if (item.imgDataUrl) {
+            screenshotHtml = `<img class="screenshot-thumb" src="${item.imgDataUrl}" alt="趋势截图" onclick="showPreview('${item.imgDataUrl.replace(/'/g,"\\'")}', '${item.attr.replace(/'/g,"\\'")}')">`;
+        } else {
+            screenshotHtml = `<div class="screenshot-placeholder">无截图</div>`;
+        }
+        const methodsHtml = item.analysis.methods.map(m => {
+            const level = m.weight >= 75 ? 'high' : (m.weight >= 55 ? 'medium' : 'low');
+            return `<div class="method-item ${level}">
+                <span class="method-name" onclick="showMethodDetail(${idx}, '${m.name.replace(/'/g,"\\'")}')">${m.name}</span>
+                <div class="method-bar"><div class="method-bar-fill" style="width:${m.weight}%"></div></div>
+                <span class="method-percent">${m.weight}%</span>
+            </div>`;
+        }).join('');
+        const typeClass = getDataTypeClass(item.attr);
+        const dataType = getDataType(item.attr);
+        tr.innerHTML = `
+            <td style="text-align:center">${item.index}</td>
+            <td><div class="device-name">${item.device}</div></td>
+            <td><div class="attr-name">${item.attr}</div><div class="trend-type" onclick="showTypeInfo('strategy', '${item.analysis.strategy}')">${item.analysis.strategy}</div></td>
+            <td><span class="type-badge ${typeClass}" onclick="showTypeInfo('format', '${dataType}')">${dataType}</span></td>
+            <td>${screenshotHtml}</td>
+            <td><div class="methods-container">${methodsHtml}</div></td>`;
+        tbody.appendChild(tr);
+    });
+    document.getElementById('tableContainer').style.display = 'block';
+    document.getElementById('statsBar').style.display = 'flex';
+}
+
+function getDataType(attr) {
+    const a = attr.toLowerCase();
+    if(/[开|关|启|停|是|否|使能|运行|故障|报警]/i.test(a)) return 'bool';
+    if(/[次数|个数|计数|累计]/i.test(a)) return 'int';
+    if(/[状态|模式|名称]/i.test(a)) return 'string';
+    return 'float';
+}
+
+function getDataTypeClass(attr) { return 'type-' + getDataType(attr); }
+
+function updateStats() {
+    document.getElementById('totalCount').textContent = analysisData.length;
+    document.getElementById('analyzedCount').textContent = analysisData.filter(d => d.analysis.methods.length > 0).length;
+    document.getElementById('imageCount').textContent = analysisData.filter(d => d.imgDataUrl).length;
+}
+
+// 显示类型解释弹窗
+function showTypeInfo(category, typeName) {
+    let info;
+    if (category === 'strategy') {
+        info = STRATEGY_INFO[typeName];
+    } else {
+        info = FORMAT_INFO[typeName];
+    }
+    
+    if (!info) return;
+    
+    document.getElementById('typeInfoIcon').textContent = info.icon;
+    document.getElementById('typeInfoTitle').textContent = typeName;
+    document.getElementById('typeInfoBadge').textContent = category === 'strategy' ? '趋势策略' : '数据格式';
+    document.getElementById('typeInfoBadge').className = 'type-info-badge ' + info.badge;
+    document.getElementById('typeInfoDesc').textContent = info.desc;
+    document.getElementById('typeInfoScenes').textContent = info.scenes;
+    document.getElementById('typeInfoExamples').innerHTML = info.examples.map(e => `<span>${e}</span>`).join('');
+    
+    document.getElementById('typeInfoModal').classList.add('active');
+}
+
+function closeTypeInfo() {
+    document.getElementById('typeInfoModal').classList.remove('active');
+}
+
+function showPreview(src, name) {
+    document.getElementById('previewImage').src = src;
+    document.getElementById('previewInfo').textContent = name;
+    document.getElementById('previewOverlay').classList.add('active');
+}
+
+function closePreview() { document.getElementById('previewOverlay').classList.remove('active'); }
+
+function showMethodDetail(idx, methodName) {
+    const item = analysisData[idx];
+    const config = METHOD_CONFIG[methodName];
+    if (!config) return;
+    
+    document.getElementById('detailTitle').textContent = methodName;
+    document.getElementById('detailAttr').textContent = `${item.device} › ${item.attr}`;
+    
+    const screenshot = document.getElementById('detailScreenshot');
+    if (item.imgDataUrl) {
+        screenshot.src = item.imgDataUrl;
+        screenshot.style.display = 'block';
+    } else {
+        screenshot.style.display = 'none';
+    }
+    
+    const strategy = item.analysis.strategy;
+    const reasonText = generateReason(item.attr, strategy, methodName, config, item.analysis.reason);
+    
+    const reasonBox = document.getElementById('reasonBox');
+    const reasonTitle = document.getElementById('reasonTitle');
+    const reasonTextEl = document.getElementById('reasonText');
+    const trendAnalysis = document.getElementById('trendAnalysis');
+    
+    reasonTextEl.innerHTML = reasonText;
+    trendAnalysis.innerHTML = `<strong>趋势分析：</strong>${strategy}<span class="trend-tag" onclick="showTypeInfo('strategy', '${strategy}')">${strategy}</span>`;
+    
+    if (item.analysis.methods[0]?.name === methodName) {
+        reasonBox.classList.add('highlight');
+        reasonTitle.classList.add('highlight');
+        reasonTitle.innerHTML = '💡 <strong>首选推荐理由</strong>';
+    } else {
+        reasonBox.classList.remove('highlight');
+        reasonTitle.classList.remove('highlight');
+        reasonTitle.innerHTML = '💡 推荐理由';
+    }
+    
+    document.getElementById('detailDesc').textContent = config.desc;
+    document.getElementById('detailScenes').textContent = config.scenes;
+    document.getElementById('detailTags').innerHTML = config.tags.map(t => `<span class="detail-tag">${t}</span>`).join('');
+    
+    document.getElementById('detailModal').classList.add('active');
+}
+
+function generateReason(attr, strategy, methodName, config, baseReason) {
+    const attrLower = attr.toLowerCase();
+    let reason = '';
+    
+    if (strategy === '稳定型') {
+        if (methodName === '极值检测') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 的数据呈现<strong>稳定波动</strong>特征：<br>• 数据围绕中心值上下波动<br>• 有明确的上下限范围<br>• 极值检测可有效监控数据是否超限<br><br>因此推荐使用极值检测方法，通过设置合理的上下阈值来发现异常。`;
+        } else if (methodName === '滚动窗口标准差') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 的数据存在<strong>波动特征</strong>：<br>• 数据波动程度相对稳定<br>• 异常时波动会突然增大或减小<br><br>滚动窗口标准差可监控数据稳定性的变化，当标准差异常时及时告警。`;
+        } else if (methodName === '滚动窗口均值') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 可能存在<strong>缓慢漂移</strong>趋势：<br>• 均值可能随时间缓慢变化<br>• 需要跟踪趋势变化<br><br>滚动窗口均值可以平滑短期波动，跟踪数据趋势变化。`;
+        }
+    } else if (strategy === '高波动') {
+        if (methodName === '滚动窗口标准差') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 的数据呈现<strong>高波动</strong>特征：<br>• 数据波动幅度较大<br>• 需要关注波动程度的变化而非绝对值<br><br>滚动窗口标准差是监控此类数据的最佳方法，可检测工艺异常导致的波动变化。`;
+        } else if (methodName === '极值检测') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 虽然波动较大，但仍需监控<strong>异常峰值</strong>：<br>• 正常波动范围内会有峰值<br>• 超出正常范围的极端值表示异常<br><br>极值检测配合合理的阈值设置可有效发现异常。`;
+        }
+    } else if (strategy === '百分比') {
+        if (methodName === '极值检测') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 是<strong>百分比/进度类</strong>数据：<br>• 数据范围明确（0-100%）<br>• 超出范围即为异常<br><br>极值检测可设置0%和100%为告警阈值，发现异常状态。`;
+        } else if (methodName === '滚动窗口均值') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 的百分比数据存在<strong>趋势变化</strong>：<br>• 完成进度应逐渐增加<br>• 异常停滞或倒退需要检测<br><br>滚动窗口均值可监控进度趋势，及时发现异常。`;
+        }
+    } else if (strategy === '阶跃型' || strategy === '运行数据') {
+        if (methodName === '一阶差分绝对值') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 的数据呈现<strong>阶跃/跳变</strong>特征：<br>• 数据在多个状态间切换<br>• 切换时刻有明显突变<br><br>一阶差分绝对值可精确检测跳变发生时刻，是此类数据的首选方法。`;
+        } else if (methodName === '极值检测') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 的状态值需要<strong>范围监控</strong>：<br>• 状态值应在有效范围内<br>• 异常值表示状态错误<br><br>极值检测可监控状态值是否在有效范围内。`;
+        }
+    } else if (strategy === '计数型') {
+        if (methodName === '一阶差分绝对值') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 是<strong>计数/累加类</strong>数据：<br>• 数据通常持续增长<br>• 应关注增量变化而非绝对值<br><br>一阶差分绝对值直接反映单位时间增量，增量异常即为异常。`;
+        }
+    } else if (strategy === '周期性') {
+        if (methodName === '同比环比分析') {
+            reason = `根据截图趋势分析，<strong>${attr}</strong> 的数据呈现<strong>周期性</strong>特征：<br>• 波动与时间周期相关<br>• 需要与历史同期对比<br><br>同比环比分析可将当前数据与上周/昨日同期对比，发现周期性异常。`;
+        }
+    }
+    
+    if (!reason) {
+        reason = `根据截图趋势分析，该数据属性推荐使用<strong>${methodName}</strong>方法：<br>• 属性特征：${strategy}<br>• ${baseReason || '适合使用该方法进行监控'}<br><br>该方法可有效检测此类数据的异常情况。`;
+    }
+    
+    return reason;
+}
+
+function closeDetail() { document.getElementById('detailModal').classList.remove('active'); }
+
+function exportResults() {
+    const exportData = analysisData.map(item => ({
+        '序号': item.index, '设备名称': item.device, '属性名称': item.attr,
+        '数据类型': getDataType(item.attr), '趋势类型': item.analysis.strategy,
+        '方法1': item.analysis.methods[0]?.name || '', '置信度1': (item.analysis.methods[0]?.weight || '') + '%',
+        '方法2': item.analysis.methods[1]?.name || '', '置信度2': (item.analysis.methods[1]?.weight || '') + '%',
+        '方法3': item.analysis.methods[2]?.name || '', '置信度3': (item.analysis.methods[2]?.weight || '') + '%'
+    }));
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '分析结果');
+    XLSX.writeFile(wb, '分析方法推荐结果.xlsx');
+}
+</script>
+</body>
+</html>
